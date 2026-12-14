@@ -326,6 +326,12 @@
   .toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;font-size:16.5px;padding:11px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50;max-width:min(90%,500px)}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   .stale{background:#fbf3e0;border:1px solid #e9d6a8;color:#8a6516;border-radius:10px;padding:9px 12px;font-size:15.5px;margin-bottom:10px}
+  .stale b{display:block;font-size:16.5px}
+  .stale .gwnote{display:block;font-size:14.5px;margin:2px 0 6px}
+  .gwrow{display:flex;align-items:center;gap:8px;margin-top:8px}
+  .gwrow .gwn{flex:1;min-width:0;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .gwrow select{flex:none;width:auto;max-width:46%;font-family:inherit;font-size:15.5px;padding:7px 8px;border:1px solid #e9d6a8;border-radius:8px;background:#fff;color:var(--ink)}
+  .gwrow .btn{flex:none;width:auto;margin:0;padding:8px 14px}
   .ggrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
   .ggrid .grp{margin-bottom:0}
   .grp{background:var(--paper-2);border:1px solid var(--line);border-radius:12px;padding:0;margin-bottom:10px;box-shadow:var(--shadow);overflow:hidden}
@@ -1240,7 +1246,8 @@ function adminTiles_(total){
 }
 function adminRows_(total){
   var e=ev(), g=state.groups && state.groups.groups && state.groups.groups.length;
-  var groupSub = g ? '✓ 已公布' : (state.groupsLocked ? state.groupsLocked : '尚未產生');
+  var groupWarn = g ? groupSubAdm_() : '';
+  var groupSub = g ? (groupWarn || '✓ 已公布') : (state.groupsLocked ? state.groupsLocked : '尚未產生');
   var r=state.ranking && state.ranking.results && state.ranking.results.length && String(state.ranking.date||'').trim()===curEventDate_();
   var scoreSub = r ? '✓ 已公布' : (state.scoreLocked ? state.scoreLocked : '尚未輸入');
   var anns=state.announcements||[];
@@ -1256,7 +1263,7 @@ function adminRows_(total){
       rowTile('att','','出席名單', attSub, attRemind)+
       rowTile('share','','分享群組','催報名/例賽卡')+
       rowTile('proxy','','代會員報名','')+
-      rowTile('groups','','分組排組', groupSub)+
+      rowTile('groups','','分組排組', groupSub, !!groupWarn)+
       rowTile('score','','輸入成績', scoreSub)+
       rowTile('award','','頒獎流程', awardSub_(), false, {ic:'crown'})+
       rowTile('purchase','','採購紀錄', purSub, state.purchaseUnclaimed>0)+
@@ -1497,7 +1504,11 @@ function myGroupCard_(){
   if(!g || !g.groups || !g.groups.length) return '';
   var gi=-1;
   g.groups.forEach(function(grp,i){ if(grp.some(function(p){return p.userId===profile.userId || p.name===me;})) gi=i; });
-  if(gi<0) return '';
+  if(gi<0){   // 分組排好後才報名:還沒被編入,先講清楚免得以為沒報到
+    if(!grpDiff_().wait.some(function(r){ return r.userId===profile.userId || r.name===me; })) return '';
+    return '<div class="tile phase2" data-tm="groups"><div class="p2k">分組已公布'+((twoDay()&&g.day)?' · 第'+g.day+'天':'')+'</div>'+
+      '<div class="p2v">你還沒編入分組</div><div class="p2s">分組排好後才報名的,總幹事會再把你排進去</div></div>';
+  }
   var time=(g.times&&g.times[gi])?g.times[gi]:'';
   var mates=g.groups[gi].filter(function(p){return p.name!==me;}).map(function(p){return p.name;});
   return '<div class="tile phase2" data-tm="groups"><div class="p2k">分組已公布'+((twoDay()&&g.day)?' · 第'+g.day+'天':'')+'</div>'+
@@ -1565,7 +1576,7 @@ function homeV2(c){
     h+='<div class="rows2">'+
         rowTile('att','👥','出席名單', attRemind?'⚠ 記得送名單給球場':('已報名 '+total+' 人'), attRemind)+
         // 會員、分組還沒得看:那頁只有一句話,不跳頁(開放時間已寫在這列右邊)
-        rowTile('groups','🏌️', state.isAdmin?'分組排組':'分組表', groupSub, false,
+        rowTile('groups','🏌️', state.isAdmin?'分組排組':'分組表', (state.isAdmin&&g&&groupSubAdm_())||groupSub, !!(state.isAdmin&&g&&groupSubAdm_()),
           (!g && !state.isAdmin) ? {off: state.groupsLocked ? ('分組還沒開放,'+state.groupsLocked) : '分組還沒排好,總幹事排好後就看得到'} : null)+
         rowTile('guest','🤝','幫來賓報名', hasGuests?'含來賓成績':'幫朋友報名')+
       '</div>';
@@ -2151,6 +2162,62 @@ function hcpListHtml(){
     }).join('')+'</div>';
 }
 
+// 分組排好後名單又變動:wait=該排進分組、卻不在分組表的人(之後才報名);gone=還在分組表、但已請假或取消的人
+// 篩法要跟後端 groupEligible_ 一致(排除請假、兩天活動看當天、超過名額的候補不算)
+function grpDiff_(){
+  var g=state.groups, out={wait:[],gone:[]};
+  if(!g || !g.groups || !g.groups.length) return out;
+  var day=(twoDay()&&g.day)?g.day:0, c=capNum();
+  var el=(state.roster||[]).filter(function(r){ return r.status!=="請假" && (!day || !r.days || r.days===String(day)); });
+  if(c>0 && el.length>c) el=el.slice(0,c);
+  var inG={}, inR={};
+  g.groups.forEach(function(grp){ grp.forEach(function(p){ inG["u:"+p.userId]=1; inG["n:"+p.name]=1; }); });
+  el.forEach(function(r){ inR["u:"+r.userId]=1; inR["n:"+r.name]=1; });
+  out.wait=el.filter(function(r){ return !inG["u:"+r.userId] && !inG["n:"+r.name]; });
+  g.groups.forEach(function(grp,gi){ grp.forEach(function(p){ if(!inR["u:"+p.userId] && !inR["n:"+p.name]) out.gone.push({userId:p.userId,name:p.name,gi:gi}); }); });
+  return out;
+}
+// 管理頁「分組排組」那一列右邊的字:有人待分組就提醒
+function groupSubAdm_(){
+  var df=grpDiff_();
+  return df.wait.length ? ('⚠ '+df.wait.length+' 人待分組') : (df.gone.length ? ('⚠ '+df.gone.length+' 人已不參加') : '');
+}
+// 「編入/移出」要後端 v2026.12.15 以後才有;後端還是舊版時只提醒、不出按鈕(免得按了才報錯)
+function grpAddOk_(){ return String(state.version||"")>="v2026.12.15"; }
+function grpDiffHtml_(){
+  var df=grpDiff_(), g=state.groups, h='';
+  if(!df.wait.length && !df.gone.length) return '';
+  if(!state.isAdmin){
+    if(df.wait.length) h+='<div class="stale">待分組(分組排好後才報名,總幹事會再編入):'+df.wait.map(function(r){return esc(r.name);}).join('、')+'</div>';
+    if(df.gone.length) h+='<div class="stale">已不參加(分組表待更新):'+df.gone.map(function(p){return esc(p.name);}).join('、')+'</div>';
+    return h;
+  }
+  var ok=grpAddOk_(), size=parseInt(g.size,10)||4;
+  // 先列「已不參加」:移出後空出來的位子,下面的待分組就會預設編進那一組
+  if(df.gone.length){
+    h+='<div class="stale"><b>已不參加、還在分組表 '+df.gone.length+' 人</b><span class="gwnote">排進分組後才請假或取消</span>'+
+      df.gone.map(function(p){
+        return '<div class="gwrow"><span class="gwn">'+gname(p.name)+' <small style="font-weight:400">第'+(p.gi+1)+'組</small></span>'+
+          (ok?'<button class="btn ghost sm gwdrop" data-uid="'+esc(p.userId)+'" data-name="'+esc(p.name)+'">移出</button>':'')+'</div>';
+      }).join('')+
+    '</div>';
+  }
+  if(df.wait.length){
+    var best=0, rem=-1e9;   // 預設編入人數最少的那一組;每組都滿了就另開一組
+    g.groups.forEach(function(grp,i){ if(size-grp.length>rem){ rem=size-grp.length; best=i; } });
+    var sug=rem>0?String(best):"new";
+    var opts=g.groups.map(function(grp,i){ return '<option value="'+i+'"'+(sug===String(i)?' selected':'')+'>第'+(i+1)+'組('+grp.length+'人)</option>'; }).join('')+
+      '<option value="new"'+(sug==="new"?' selected':'')+'>另開一組</option>';
+    h+='<div class="stale"><b>待分組 '+df.wait.length+' 人</b><span class="gwnote">分組排好後才報名,還沒排進任何一組'+(ok?'':'。先用下方「重新分組」,或等後端更新後這裡會有「編入」按鈕')+'</span>'+
+      df.wait.map(function(r){
+        return ok ? '<div class="gwrow"><span class="gwn">'+gname(r.name)+'</span><select class="gwsel">'+opts+'</select><button class="btn sm gwadd" data-uid="'+esc(r.userId)+'">編入</button></div>'
+                  : '<div class="gwrow"><span class="gwn">'+gname(r.name)+'</span></div>';
+      }).join('')+
+      ((ok && df.wait.length>1)?'<button class="btn ghost sm" id="gwAll" style="width:100%;margin:10px 0 2px">全部自動編入(人少的組優先)</button>':'')+
+    '</div>';
+  }
+  return h;
+}
 function groupsSection(){
   var g = state.groups;
   if(!g || !g.groups || !g.groups.length){
@@ -2162,14 +2229,9 @@ function groupsSection(){
   }
   var myGi=-1;
   g.groups.forEach(function(grp,i){ if(grp.some(function(p){return p.userId===profile.userId;})) myGi=i; });
-  var grouped=g.groups.reduce(function(a,grp){return a+grp.length;},0);
-  var c=capNum();
-  var confirmed=c>0?Math.min(state.roster.length,c):state.roster.length;
   var gDay=(twoDay()&&g.day)?g.day:0;
-  if(gDay){ var dn=state.roster.filter(function(r){return playsDay_(r,gDay);}).length; confirmed=c>0?Math.min(dn,c):dn; }
-  var stale=grouped!==confirmed;
   var html=(uiV2()&&!gDay)?'':'<div class="section-label">分組 · '+(gDay?esc(dayLabel_(gDay)):'Tee Sheet')+'</div>';
-  if(stale) html+='<div class="stale">名單已變動,分組可能過時,建議重新產生。</div>';
+  html+=grpDiffHtml_();   // 分組排好後才報名的人(待分組)/已請假還在分組表的人
   html+='<div class="ggrid">'+g.groups.map(function(grp,i){
     var time=(g.times && g.times[i])?g.times[i]:'';
     return '<div class="grp '+(i===myGi?"me":"")+'">'+
@@ -4265,6 +4327,27 @@ function wireMain(isFull, iAmIn){
     busy("doMove","移動中…");
     api({action:"adjustGroups",userId:profile.userId,op:"move",who:who,to:to}).then(afterAdjust("已移動"));
   };
+  function afterGrpFix(msg){ return function(r){
+    if(!r || r.ok===false){ toast("⚠ "+((r&&r.error)||"操作失敗,請再試一次")); return reload(); }
+    toast((r.warnings&&r.warnings.length)?("⚠ "+r.warnings.join("、")):("✓ "+(typeof msg==="function"?msg(r):msg)));
+    if(applyDelta_(r)){ rerenderKeepOpen(); saveSnap(); } else reload();
+  };}
+  var addedMsg=function(r){ return "已編入:"+(r.added||[]).map(function(x){ return x.name+" → 第"+x.group+"組"; }).join("、"); };
+  document.querySelectorAll(".gwadd").forEach(function(b){ b.onclick=function(){
+    var sel=b.parentNode.querySelector(".gwsel");
+    b.disabled=true; b.textContent="編入中…";
+    api({action:"adjustGroups",userId:profile.userId,op:"add",who:b.getAttribute("data-uid"),to:sel?sel.value:"auto"}).then(afterGrpFix(addedMsg)).catch(function(){ toast("連線失敗"); b.disabled=false; b.textContent="編入"; });
+  }; });
+  var gwa=document.getElementById("gwAll");
+  if(gwa) gwa.onclick=function(){
+    busy("gwAll","編入中…");
+    api({action:"adjustGroups",userId:profile.userId,op:"addAll"}).then(afterGrpFix(addedMsg)).catch(function(){ toast("連線失敗"); reload(); });
+  };
+  document.querySelectorAll(".gwdrop").forEach(function(b){ b.onclick=function(){
+    if(!confirm("把「"+b.getAttribute("data-name")+"」從分組表移出?")) return;
+    b.disabled=true; b.textContent="移出中…";
+    api({action:"adjustGroups",userId:profile.userId,op:"drop",who:b.getAttribute("data-uid")}).then(afterGrpFix("已移出分組")).catch(function(){ toast("連線失敗"); b.disabled=false; b.textContent="移出"; });
+  }; });
   var dt=document.getElementById("doTimes");
   if(dt) dt.onclick=function(){
     var s=(val("adjStart")||"").trim();
