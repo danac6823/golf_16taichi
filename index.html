@@ -1262,7 +1262,7 @@ function adminRows_(total){
     '<div class="rows2">'+
       rowTile('att','','出席名單', attSub, attRemind)+
       rowTile('share','','分享群組','催報名/例賽卡')+
-      rowTile('proxy','','代會員報名','')+
+      rowTile('proxy','','代會員報名','含代請假')+
       rowTile('groups','','分組排組', groupSub, !!groupWarn)+
       rowTile('score','','輸入成績', scoreSub)+
       rowTile('award','','頒獎流程', awardSub_(), false, {ic:'crown'})+
@@ -3147,6 +3147,24 @@ function proxyRegisterHtml(){
         '<span class="bs"><button class="btn ghost sm proxyDel" data-name="'+esc(r.name)+'" style="padding:2px 10px">移除</button></span></div>';
     }).join('');
   }
+  // 代請假:會員私下說不來 → 總幹事幫他記請假(已報名的改成請假;還沒登記的直接記請假)。來賓不在這裡(來賓用移除)
+  var stOf={};
+  (state.roster||[]).forEach(function(r){ if(String(r.userId||"").indexOf("G:")!==0) stOf[r.name]=r.status||"報名"; });
+  var lvC=(state.binding&&state.binding.list?state.binding.list.map(function(x){return x.name;}):[]).filter(function(n){ return stOf[n]!=="請假"; });
+  lvC.sort(function(a,b){ return (stOf[a]?0:1)-(stOf[b]?0:1); });   // 已報名的排前面(最常是這種)
+  var lvOpts=lvC.length ? '<option value="">請選擇會員</option>'+lvC.map(function(n){ return '<option value="'+esc(n)+'">'+esc(n)+(stOf[n]?'(已報名)':'(未登記)')+'</option>'; }).join('')
+                        : (state.binding===undefined ? '<option value="">(載入中…)</option>' : '<option value="">(沒有可代請假的會員)</option>');
+  var leaves=(state.roster||[]).filter(function(r){ return r.status==="請假" && String(r.userId||"").indexOf("G:")!==0; });
+  html+='<div class="field" style="margin-top:22px"><label>代請假(會員私下告知不參加)</label><select id="proxyLeaveName">'+lvOpts+'</select></div>'+
+    '<button class="btn ghost sm" id="doProxyLeave" style="width:100%"'+(lvC.length?'':' disabled')+'>記為請假</button>';
+  if(leaves.length){
+    html+='<div style="font-size:14.5px;color:var(--ink-soft);margin-top:12px">目前請假('+leaves.length+'):</div>';
+    html+=leaves.map(function(r){
+      var byProxy=(r.note||"")==="代請假";
+      return '<div class="bindrow"><span class="bn">'+gname(r.name)+(byProxy?'<small> 代請假</small>':'')+'</span>'+
+        '<span class="bs"><button class="btn ghost sm proxyLeaveUndo" data-name="'+esc(r.name)+'" data-back="'+(byProxy?'none':'reg')+'" style="padding:2px 10px">'+(byProxy?'收回':'改回報名')+'</button></span></div>';
+    }).join('');
+  }
   return html;
 }
 
@@ -4655,6 +4673,27 @@ function wireMain(isFull, iAmIn){
       afterMerge(function(x){ var sk=(x.skipped||[]).length; return "已加入 "+(x.added||[]).length+" 人"+(sk?"(略過 "+sk+" 人)":""); })(r);
     });
   };
+  // 代請假 / 收回(後端還沒更新到有這個功能的版本時,講清楚而不是丟一句英文)
+  var plDone=function(msg){ return function(r){
+    if(r && r.ok===false && /unknown action/i.test(String(r.error||""))){ toast("⚠ 後端還沒更新,部署新版後才能代請假"); return rerenderKeepOpen(); }
+    afterMerge(msg)(r);
+  };};
+  var dpl=document.getElementById("doProxyLeave");
+  if(dpl) dpl.onclick=function(){
+    var nm=val("proxyLeaveName");
+    if(!nm){ toast("請先選擇會員"); return; }
+    if(!confirm("幫「"+nm+"」記為本場請假?")) return;
+    busy("doProxyLeave","處理中…");
+    api({action:"proxyLeave",userId:profile.userId,name:nm}).then(plDone("已記 "+nm+" 請假")).catch(function(){ toast("連線失敗"); rerenderKeepOpen(); });
+  };
+  Array.prototype.forEach.call(document.querySelectorAll(".proxyLeaveUndo"), function(btn){
+    btn.onclick=function(){
+      var nm=btn.getAttribute("data-name"), back=btn.getAttribute("data-back")==="reg";
+      if(!confirm(back?("把「"+nm+"」從請假改回報名(用餐)?"):("收回「"+nm+"」的代請假?\n會回到「未登記」。"))) return;
+      btn.disabled=true;
+      api({action:"proxyLeave",userId:profile.userId,name:nm,undo:"1"}).then(plDone(back?("已把 "+nm+" 改回報名"):("已收回 "+nm+" 的請假"))).catch(function(){ toast("連線失敗"); rerenderKeepOpen(); });
+    };
+  });
   Array.prototype.forEach.call(document.querySelectorAll(".proxyDel"), function(btn){
     btn.onclick=function(){
       var nm=btn.getAttribute("data-name");
