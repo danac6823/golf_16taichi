@@ -3889,6 +3889,10 @@ function canShareCard(){
 // 例賽卡標題尾端的每月應景符號(2026/12 加;只動這一處,實機確認後再動別的)
 var MONTH_EMO={1:'🎊',2:'🧧',3:'🌸',4:'🌷',5:'💐',6:'🐲',7:'🍉',8:'🌻',9:'🥮',10:'🍁',11:'🌾',12:'🎄'};
 function monthEmo_(mo){ return MONTH_EMO[parseInt(mo,10)]||''; }
+// 例賽卡頂端的當月插畫(2026/12 加):圖檔在 Pages repo 的 month/01.png~12.png(1014×390,比例 13:5;原稿與產生程式在本機「月份圖稿/」)。
+// LINE 會依網址快取圖片 → 換圖時要把 MONTH_ART_V 加 1。月份讀不到就不放圖。
+var MONTH_ART_V=1;
+function monthArtUrl_(mo){ var n=parseInt(mo,10); if(!(n>=1&&n<=12)) return ''; return 'https://danac6823.github.io/golf_16taichi/month/'+(n<10?'0':'')+n+'.png?v='+MONTH_ART_V; }
 function buildEventFlex(){
   var ev=state.eventView||{}, e=state.event||{};
   var team=(e.teamName||'').trim()||'意象太極高爾夫球隊';
@@ -3906,14 +3910,22 @@ function buildEventFlex(){
   var rows=[row('日期',date),row('球場',course),row('開球',tee)];
   if(twoDay()){ var d2=dayInfo_(2); rows.push(row('第2天',d2.date+(d2.course?' '+d2.course:'')+(d2.tee?' '+d2.tee:''))); }
   if(deadline) rows.push(row('截止',deadline));
+  var headTexts=[
+    { type:'text', text:teamLine, color:'#cdebd6', size:'xs', weight:'bold', wrap:true },
+    { type:'text', text:'⛳ '+title+(monthEmo_(mo)?' '+monthEmo_(mo):''), color:'#ffffff', size:'xl', weight:'bold', margin:'sm' } ];
+  var art=monthArtUrl_(mo);
+  // 有當月圖:圖貼齊卡片最上緣(標頭外框不留邊),隊名與標題放在圖下方的綠色帶;沒有圖就是原本的標頭
+  var header= art
+    ? { type:'box', layout:'vertical', backgroundColor:'#14532d', paddingAll:'0px', contents:[
+        { type:'image', url:art, size:'full', aspectRatio:'13:5', aspectMode:'cover' },
+        { type:'box', layout:'vertical', paddingAll:'16px', contents:headTexts } ]}
+    : { type:'box', layout:'vertical', backgroundColor:'#14532d', paddingAll:'16px', contents:headTexts };
   return {
     type:'flex',
     altText:teamLine+' '+title+'(點開報名/請假)',
     contents:{
       type:'bubble', size:'kilo',
-      header:{ type:'box', layout:'vertical', backgroundColor:'#14532d', paddingAll:'16px', contents:[
-        { type:'text', text:teamLine, color:'#cdebd6', size:'xs', weight:'bold', wrap:true },
-        { type:'text', text:'⛳ '+title+(monthEmo_(mo)?' '+monthEmo_(mo):''), color:'#ffffff', size:'xl', weight:'bold', margin:'sm' } ]},
+      header:header,
       body:{ type:'box', layout:'vertical', spacing:'sm', paddingAll:'16px', backgroundColor:'#f7f4ec', contents:rows },
       footer:{ type:'box', layout:'vertical', paddingAll:'12px', paddingTop:'2px', contents:[
         { type:'button', style:'primary', color:'#bc4b3c', height:'md',
