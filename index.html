@@ -3886,6 +3886,9 @@ function guestSection(){
 function canShareCard(){
   try{ return !!(window.liff && liff.isApiAvailable && liff.isApiAvailable("shareTargetPicker")); }catch(e){ return false; }
 }
+// 例賽卡標題尾端的每月應景符號(2026/12 加;只動這一處,實機確認後再動別的)
+var MONTH_EMO={1:'🎊',2:'🧧',3:'🌸',4:'🌷',5:'💐',6:'🐲',7:'🍉',8:'🌻',9:'🥮',10:'🍁',11:'🌾',12:'🎄'};
+function monthEmo_(mo){ return MONTH_EMO[parseInt(mo,10)]||''; }
 function buildEventFlex(){
   var ev=state.eventView||{}, e=state.event||{};
   var team=(e.teamName||'').trim()||'意象太極高爾夫球隊';
@@ -3910,7 +3913,7 @@ function buildEventFlex(){
       type:'bubble', size:'kilo',
       header:{ type:'box', layout:'vertical', backgroundColor:'#14532d', paddingAll:'16px', contents:[
         { type:'text', text:teamLine, color:'#cdebd6', size:'xs', weight:'bold', wrap:true },
-        { type:'text', text:'⛳ '+title, color:'#ffffff', size:'xl', weight:'bold', margin:'sm' } ]},
+        { type:'text', text:'⛳ '+title+(monthEmo_(mo)?' '+monthEmo_(mo):''), color:'#ffffff', size:'xl', weight:'bold', margin:'sm' } ]},
       body:{ type:'box', layout:'vertical', spacing:'sm', paddingAll:'16px', backgroundColor:'#f7f4ec', contents:rows },
       footer:{ type:'box', layout:'vertical', paddingAll:'12px', paddingTop:'2px', contents:[
         { type:'button', style:'primary', color:'#bc4b3c', height:'md',
